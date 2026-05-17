@@ -1,0 +1,46 @@
+{
+  "summary": "First full test cycle for AccessMap. Backend: 19/19 pytest cases passed (auth, sites CRUD, reviews with 4 sections, aggregation correctness incl. multi-review averages, 401/404 paths). Frontend (mobile viewport 390x844): login screen renders, login with seeded user redirects to /map, map screen displays Google Maps centred on London with search/FAB/menu, search dropdown filters sites and navigates to /site/{id} detail (shows overall rating, 4 category cards, reviews list, Write a review button), account menu opens with user info + Sign out, FAB Add Place opens add-site form. Two issues found: custom map markers fail to render inside the embedded Google Maps iframe (AdvancedMarkerElement undefined), and a minor Expo Router layout warning.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/auth/logout", "issue": "Logout endpoint only deletes user_sessions documents; JWT tokens (from email/password login) remain valid until expiry. Clients clear token locally so functionally OK, but server-side JWT revocation is not implemented."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "MapWebView (src/components/MapWebView.tsx)", "issue": "Console error: 'TypeError: Cannot read properties of undefined (reading AdvancedMarkerElement)' thrown inside the Google Maps iframe (about:srcdoc:70). Custom site markers are not added to the map - only Google's base POI pins are visible in screenshots. Likely cause: the maps script is loaded without `libraries=marker` query param and/or the Map is created without a valid `mapId` required by AdvancedMarkerElement. Fix options: (a) load `&libraries=marker` and pass a `mapId`, or (b) fall back to classic `google.maps.Marker` for compatibility.", "testID": "map-webview", "priority": "HIGH"}
+    ],
+    "integration_issues": [
+      {"flow": "Map → tap marker → site detail", "issue": "Because custom markers do not render, users cannot tap a marker to open a site. Search-bar dropdown is the only working navigation path to site detail on web preview. Backend marker data is returned correctly; the bug is purely in the WebView injected JS.", "affected_testIDs": ["map-webview"]}
+    ],
+    "design_issues": [
+      {"screen": "(main)/_layout.tsx", "issues": ["Expo Router warning: 'No route named site/[id] exists in nested children: [add-site, map, site/[id]/index, site/[id]/review]'. Layout file appears to reference `site/[id]` while actual route is `site/[id]/index`. Cosmetic but should be cleaned up."]}
+    ],
+    "react_native_issues": [
+      {"component": "shadow.* style props", "issue": "Multiple 'shadow*' style props are deprecated, use boxShadow' warnings. Functional but should migrate to boxShadow for SDK 54 cleanliness."},
+      {"component": "pointerEvents prop on View", "issue": "'props.pointerEvents is deprecated. Use style.pointerEvents' warning in map.tsx (SafeAreaView pointerEvents=\"box-none\")."}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_accessmap_api.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "Fix MapWebView injected JS: load Google Maps JS API with `&libraries=marker` and supply a mapId, OR replace AdvancedMarkerElement with google.maps.Marker so site markers render and become tappable.",
+    "Clean up app/(main)/_layout.tsx Stack screen names so the `site/[id]` warning disappears (use site/[id]/index and site/[id]/review).",
+    "Optional: migrate shadow* styles to boxShadow and use style.pointerEvents instead of props.pointerEvents to silence SDK 54 deprecations.",
+    "Optional backend hardening: implement a JWT denylist on logout if true revocation is required."
+  ],
+  "critical_code_review_comments": [
+    "server.py uses os.environ['MONGO_URL']/['DB_NAME']/['JWT_SECRET'] correctly (fails fast).",
+    "MongoDB _id consistently excluded via projections - good.",
+    "Aggregation logic in site_with_aggregates is O(reviews_per_site) per site list call; for larger datasets consider precomputing aggregates on review insert or using a Mongo aggregation pipeline.",
+    "Backend uses sync bcrypt inside async path (hash_password) - acceptable for low traffic but blocks the event loop; consider asyncio.to_thread for higher concurrency.",
+    "Frontend client.ts correctly reads EXPO_PUBLIC_BACKEND_URL from env.",
+    "All interactive elements expose proper testID attributes (login-*, register-*, search-*, add-site-fab, menu-button, menu-logout, addsite-*, write/add-review-button, star-1..5, cat-rating-*)."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100%", "frontend": "~85% (map marker rendering bug)"},
+  "seed_data_creation": "Created one local QA user (qa+<timestamp>@accessmap.app) and one TEST_ site with two reviews via backend tests. Seed London sites already present via startup hook.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Backend is fully green; main work is the WebView marker fix. To re-test: rerun /app/backend/tests/test_accessmap_api.py, then open /login on mobile viewport, log in with test@accessmap.app/testpass123, and verify that on /map the seeded London sites (British Museum, Tate Modern, Borough Market, Royal Albert Hall, Covent Garden Market) appear as tappable custom markers and that clicking a marker navigates to /site/{id}. The previous browser console error to verify-as-gone is 'AdvancedMarkerElement undefined'. Search-bar based navigation already works as fallback.",
+  "rca_of_issue": "AdvancedMarkerElement error: Google Maps JS API's AdvancedMarkerElement lives in the optional `marker` library and requires Map to be initialised with a valid `mapId`. The injected iframe HTML in MapWebView likely calls `new google.maps.marker.AdvancedMarkerElement(...)` while the script tag does not include `libraries=marker` (and/or no mapId is set), so google.maps.marker is undefined when setMarkers() iterates the markers. Reproduction: log in, open map, observe DevTools console of the inner iframe. Mitigation: either include `&libraries=marker` (and add `mapId: 'DEMO_MAP_ID'` or a real Cloud-configured map id) in the script URL, or downgrade to `new google.maps.Marker({...})` (legacy) which does not require a mapId."
+}
