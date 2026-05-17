@@ -91,28 +91,24 @@ function buildHtml(apiKey: string) {
     clearMarkers();
     items.forEach(item => {
       const ratingTxt = item.rating ? item.rating.toFixed(1) + '★' : '?';
-      const cls = item.rating ? 'marker-pin' : 'marker-pin unrated';
-      const marker = new google.maps.marker.AdvancedMarkerElement
-        ? null : new google.maps.Marker({
-            position: { lat: item.lat, lng: item.lng },
-            map: map,
-            title: item.title,
-            label: { text: ratingTxt, color: 'white', fontWeight: '700', fontSize: '12px' },
-            icon: {
-              path: google.maps.SymbolPath.CIRCLE,
-              scale: 18,
-              fillColor: item.rating ? '#0055CC' : '#4B5563',
-              fillOpacity: 1,
-              strokeColor: '#FFFFFF',
-              strokeWeight: 3,
-            }
-          });
-      if (marker) {
-        marker.addListener('click', () => {
-          postMsg({ type: 'markerPress', id: item.id });
-        });
-        markersById[item.id] = marker;
-      }
+      const marker = new google.maps.Marker({
+        position: { lat: item.lat, lng: item.lng },
+        map: map,
+        title: item.title,
+        label: { text: ratingTxt, color: 'white', fontWeight: '700', fontSize: '12px' },
+        icon: {
+          path: google.maps.SymbolPath.CIRCLE,
+          scale: 18,
+          fillColor: item.rating ? '#0055CC' : '#4B5563',
+          fillOpacity: 1,
+          strokeColor: '#FFFFFF',
+          strokeWeight: 3,
+        }
+      });
+      marker.addListener('click', () => {
+        postMsg({ type: 'markerPress', id: item.id });
+      });
+      markersById[item.id] = marker;
     });
   }
 

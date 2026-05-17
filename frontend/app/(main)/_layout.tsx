@@ -20,7 +20,7 @@ export default function MainLayout() {
     <Stack screenOptions={{ headerShown: false, animation: "slide_from_right" }}>
       <Stack.Screen name="map" />
       <Stack.Screen name="add-site" options={{ presentation: "modal" }} />
-      <Stack.Screen name="site/[id]" />
+      <Stack.Screen name="site/[id]/index" />
       <Stack.Screen name="site/[id]/review" options={{ presentation: "modal" }} />
     </Stack>
   );
