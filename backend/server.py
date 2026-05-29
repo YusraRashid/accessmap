@@ -22,6 +22,7 @@ client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
 JWT_SECRET = os.environ['JWT_SECRET']
+GOOGLE_MAPS_API_KEY = os.environ.get('GOOGLE_MAPS_API_KEY', '')
 JWT_ALG = "HS256"
 ACCESS_TOKEN_DAYS = 7
 
@@ -68,6 +69,7 @@ class SiteCreate(BaseModel):
     lng: float
     category: Optional[str] = "venue"
     description: Optional[str] = None
+    google_place_id: Optional[str] = None
 
 
 class Site(BaseModel):
@@ -78,6 +80,7 @@ class Site(BaseModel):
     lng: float
     category: str = "venue"
     description: Optional[str] = None
+    google_place_id: Optional[str] = None
     created_by: Optional[str] = None
     created_at: str
     review_count: int = 0
@@ -86,6 +89,15 @@ class Site(BaseModel):
     avg_food: Optional[float] = None
     avg_parking: Optional[float] = None
     avg_overall: Optional[float] = None
+
+
+class PlaceSearchResult(BaseModel):
+    place_id: str
+    name: str
+    address: str
+    lat: float
+    lng: float
+    site_id: Optional[str] = None  # if already imported in DB
 
 
 class ReviewSection(BaseModel):
@@ -350,6 +362,12 @@ async def get_site(site_id: str):
 @api_router.post("/sites", response_model=Site)
 async def create_site(body: SiteCreate, authorization: Optional[str] = Header(None)):
     user = await require_user(authorization)
+    # If google_place_id provided and exists, return existing site instead of duplicating
+    if body.google_place_id:
+        existing = await db.sites.find_one({"google_place_id": body.google_place_id}, {"_id": 0})
+        if existing:
+            existing = await site_with_aggregates(existing)
+            return Site(**existing)
     site_id = f"site_{uuid.uuid4().hex[:12]}"
     site_doc = {
         "site_id": site_id,
@@ -359,6 +377,7 @@ async def create_site(body: SiteCreate, authorization: Optional[str] = Header(No
         "lng": body.lng,
         "category": body.category or "venue",
         "description": body.description,
+        "google_place_id": body.google_place_id,
         "created_by": user["user_id"],
         "created_at": now_iso(),
     }
@@ -366,6 +385,68 @@ async def create_site(body: SiteCreate, authorization: Optional[str] = Header(No
     site_doc.pop("_id", None)
     site_doc = await site_with_aggregates(site_doc)
     return Site(**site_doc)
+
+
+# ---------- Routes: Google Places Search ----------
+@api_router.get("/places/search", response_model=List[PlaceSearchResult])
+async def places_search(
+    q: str,
+    lat: Optional[float] = None,
+    lng: Optional[float] = None,
+):
+    """Proxy to Google Places Text Search (New). Returns up to 8 results."""
+    if not GOOGLE_MAPS_API_KEY:
+        raise HTTPException(status_code=500, detail="Google Maps API key not configured")
+    if not q or not q.strip():
+        return []
+    body: Dict[str, Any] = {"textQuery": q.strip(), "maxResultCount": 8}
+    if lat is not None and lng is not None:
+        body["locationBias"] = {
+            "circle": {"center": {"latitude": lat, "longitude": lng}, "radius": 50000}
+        }
+    headers = {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": GOOGLE_MAPS_API_KEY,
+        "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.location",
+    }
+    async with httpx.AsyncClient(timeout=15) as http:
+        try:
+            resp = await http.post(
+                "https://places.googleapis.com/v1/places:searchText",
+                json=body,
+                headers=headers,
+            )
+        except Exception as e:
+            raise HTTPException(status_code=502, detail=f"Places API error: {e}")
+    if resp.status_code != 200:
+        raise HTTPException(status_code=502, detail=f"Places API HTTP {resp.status_code}: {resp.text[:200]}")
+    data = resp.json()
+    places = data.get("places", []) or []
+    # Pre-compute which already exist in DB
+    place_ids = [p.get("id") for p in places if p.get("id")]
+    existing = {}
+    if place_ids:
+        async for s in db.sites.find({"google_place_id": {"$in": place_ids}}, {"_id": 0, "site_id": 1, "google_place_id": 1}):
+            existing[s["google_place_id"]] = s["site_id"]
+    results: List[PlaceSearchResult] = []
+    for p in places:
+        loc = p.get("location") or {}
+        pid = p.get("id")
+        name = (p.get("displayName") or {}).get("text") or ""
+        addr = p.get("formattedAddress") or ""
+        plat = loc.get("latitude")
+        plng = loc.get("longitude")
+        if not (pid and name and plat is not None and plng is not None):
+            continue
+        results.append(PlaceSearchResult(
+            place_id=pid,
+            name=name,
+            address=addr,
+            lat=plat,
+            lng=plng,
+            site_id=existing.get(pid),
+        ))
+    return results
 
 
 # ---------- Routes: Reviews ----------
@@ -469,6 +550,11 @@ async def startup_event():
         await db.user_sessions.create_index("user_id")
         await db.user_sessions.create_index("expires_at", expireAfterSeconds=0)
         await db.sites.create_index("site_id", unique=True)
+        await db.sites.create_index(
+            "google_place_id",
+            unique=True,
+            partialFilterExpression={"google_place_id": {"$type": "string"}},
+        )
         await db.reviews.create_index("review_id", unique=True)
         await db.reviews.create_index("site_id")
     except Exception as e:

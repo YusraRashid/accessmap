@@ -31,6 +31,15 @@ interface SiteItem {
   avg_overall: number | null;
 }
 
+interface PlaceResult {
+  place_id: string;
+  name: string;
+  address: string;
+  lat: number;
+  lng: number;
+  site_id: string | null;
+}
+
 export default function MapScreen() {
   const router = useRouter();
   const { user, logout } = useAuth();
@@ -40,6 +49,10 @@ export default function MapScreen() {
   const [loading, setLoading] = useState(true);
   const [showResults, setShowResults] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
+  const [placeResults, setPlaceResults] = useState<PlaceResult[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [importingPlace, setImportingPlace] = useState<string | null>(null);
+  const searchTimer = useRef<any>(null);
 
   const loadSites = useCallback(async () => {
     setLoading(true);
@@ -86,24 +99,81 @@ export default function MapScreen() {
     [sites]
   );
 
-  const filteredSites = useMemo(() => {
+  const localMatches = useMemo(() => {
     if (!query.trim()) return [] as SiteItem[];
     const q = query.toLowerCase();
     return sites
       .filter((s) => s.name.toLowerCase().includes(q) || s.address.toLowerCase().includes(q))
-      .slice(0, 8);
+      .slice(0, 5);
   }, [query, sites]);
+
+  // Debounced Google Places search
+  useEffect(() => {
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    if (!query.trim() || query.trim().length < 3) {
+      setPlaceResults([]);
+      setSearching(false);
+      return;
+    }
+    setSearching(true);
+    searchTimer.current = setTimeout(async () => {
+      try {
+        const data = await api.searchPlaces(query.trim(), center.lat, center.lng);
+        setPlaceResults(data);
+      } catch (e) {
+        setPlaceResults([]);
+      } finally {
+        setSearching(false);
+      }
+    }, 450);
+    return () => searchTimer.current && clearTimeout(searchTimer.current);
+  }, [query, center.lat, center.lng]);
 
   const handleMarkerPress = (id: string) => {
     router.push(`/(main)/site/${id}`);
   };
 
-  const handleSelectResult = (s: SiteItem) => {
+  const handleSelectLocal = (s: SiteItem) => {
     setQuery("");
     setShowResults(false);
     setCenter({ lat: s.lat, lng: s.lng });
-    setTimeout(() => router.push(`/(main)/site/${s.site_id}`), 250);
+    setTimeout(() => router.push(`/(main)/site/${s.site_id}`), 200);
   };
+
+  const handleSelectPlace = async (p: PlaceResult) => {
+    setShowResults(false);
+    setCenter({ lat: p.lat, lng: p.lng });
+    // If already in DB, just open
+    if (p.site_id) {
+      setQuery("");
+      router.push(`/(main)/site/${p.site_id}`);
+      return;
+    }
+    // Else import it now
+    setImportingPlace(p.place_id);
+    try {
+      const site = await api.createSite({
+        name: p.name,
+        address: p.address,
+        lat: p.lat,
+        lng: p.lng,
+        google_place_id: p.place_id,
+      });
+      setQuery("");
+      await loadSites();
+      router.push(`/(main)/site/${site.site_id}`);
+    } catch (e) {
+      console.warn("import failed", e);
+    } finally {
+      setImportingPlace(null);
+    }
+  };
+
+  // Filter out place results that overlap with local sites (by google_place_id)
+  const newPlaceResults = useMemo(
+    () => placeResults.filter((p) => !p.site_id),
+    [placeResults]
+  );
 
   return (
     <View style={styles.root} testID="map-screen">
@@ -125,22 +195,29 @@ export default function MapScreen() {
                 setQuery(t);
                 setShowResults(true);
               }}
-              placeholder="Search places, addresses..."
+              placeholder="Search places, landmarks, addresses..."
               placeholderTextColor={colors.textMuted}
               style={styles.searchInput}
               testID="search-input"
               accessibilityLabel="Search places"
               onFocus={() => setShowResults(true)}
             />
-            {query.length > 0 && (
+            {searching ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : query.length > 0 ? (
               <TouchableOpacity
-                onPress={() => { setQuery(""); setShowResults(false); }}
+                onPress={() => {
+                  setQuery("");
+                  setShowResults(false);
+                  setPlaceResults([]);
+                }}
                 style={styles.clearBtn}
                 testID="search-clear"
+                accessibilityLabel="Clear search"
               >
                 <Ionicons name="close-circle" size={20} color={colors.textMuted} />
               </TouchableOpacity>
-            )}
+            ) : null}
           </View>
           <TouchableOpacity
             style={styles.menuBtn}
@@ -148,54 +225,91 @@ export default function MapScreen() {
             testID="menu-button"
             accessibilityLabel="Account menu"
           >
-            {user?.picture ? (
-              // @ts-ignore - web img fallback
-              Platform.OS === "web" ? (
-                <img src={user.picture} alt="" style={{ width: 36, height: 36, borderRadius: 18 }} />
-              ) : (
-                <View style={styles.avatar}>
-                  <Text style={styles.avatarText}>{(user.name || user.email)[0].toUpperCase()}</Text>
-                </View>
-              )
-            ) : (
-              <View style={styles.avatar}>
-                <Text style={styles.avatarText}>
-                  {((user?.name || user?.email || "?")[0] || "?").toUpperCase()}
-                </Text>
-              </View>
-            )}
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>
+                {((user?.name || user?.email || "?")[0] || "?").toUpperCase()}
+              </Text>
+            </View>
           </TouchableOpacity>
         </View>
 
-        {showResults && filteredSites.length > 0 && (
+        {showResults && (localMatches.length > 0 || newPlaceResults.length > 0) && (
           <View style={styles.resultsCard} testID="search-results">
             <FlatList
-              data={filteredSites}
-              keyExtractor={(i) => i.site_id}
+              data={[...localMatches.map((s) => ({ kind: "local", item: s })), ...newPlaceResults.map((p) => ({ kind: "place", item: p }))]}
+              keyExtractor={(it, idx) => (it.kind === "local" ? (it.item as SiteItem).site_id : (it.item as PlaceResult).place_id) + "_" + idx}
               keyboardShouldPersistTaps="handled"
-              renderItem={({ item }) => (
-                <TouchableOpacity
-                  style={styles.resultItem}
-                  onPress={() => handleSelectResult(item)}
-                  testID={`search-result-${item.site_id}`}
-                >
-                  <Ionicons name="location" size={20} color={colors.primary} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.resultName}>{item.name}</Text>
-                    <Text style={styles.resultAddr} numberOfLines={1}>{item.address}</Text>
-                  </View>
-                  {item.avg_overall ? (
-                    <View style={styles.ratingPill}>
-                      <Ionicons name="star" size={12} color={colors.star} />
-                      <Text style={styles.ratingPillText}>{item.avg_overall.toFixed(1)}</Text>
-                    </View>
-                  ) : (
-                    <Text style={styles.noRatingText}>New</Text>
-                  )}
-                </TouchableOpacity>
-              )}
               ItemSeparatorComponent={() => <View style={styles.sep} />}
+              renderItem={({ item }) => {
+                if (item.kind === "local") {
+                  const s = item.item as SiteItem;
+                  return (
+                    <TouchableOpacity
+                      style={styles.resultItem}
+                      onPress={() => handleSelectLocal(s)}
+                      testID={`search-result-${s.site_id}`}
+                    >
+                      <Ionicons name="location" size={20} color={colors.primary} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.resultName}>{s.name}</Text>
+                        <Text style={styles.resultAddr} numberOfLines={1}>{s.address}</Text>
+                      </View>
+                      {s.avg_overall ? (
+                        <View style={styles.ratingPill}>
+                          <Ionicons name="star" size={12} color={colors.star} />
+                          <Text style={styles.ratingPillText}>{s.avg_overall.toFixed(1)}</Text>
+                        </View>
+                      ) : (
+                        <Text style={styles.noRatingText}>Open</Text>
+                      )}
+                    </TouchableOpacity>
+                  );
+                }
+                const p = item.item as PlaceResult;
+                const isImporting = importingPlace === p.place_id;
+                return (
+                  <TouchableOpacity
+                    style={styles.resultItem}
+                    onPress={() => handleSelectPlace(p)}
+                    disabled={isImporting}
+                    testID={`place-result-${p.place_id}`}
+                  >
+                    <View style={styles.googleIconWrap}>
+                      <Ionicons name="search" size={18} color={colors.textSecondary} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.resultName}>{p.name}</Text>
+                      <Text style={styles.resultAddr} numberOfLines={1}>{p.address}</Text>
+                    </View>
+                    {isImporting ? (
+                      <ActivityIndicator size="small" color={colors.primary} />
+                    ) : (
+                      <Ionicons name="add-circle-outline" size={22} color={colors.primary} />
+                    )}
+                  </TouchableOpacity>
+                );
+              }}
+              ListHeaderComponent={
+                localMatches.length > 0 ? (
+                  <Text style={styles.listSectionLabel}>YOUR ACCESSMAP</Text>
+                ) : null
+              }
+              ListEmptyComponent={null}
             />
+            {localMatches.length > 0 && newPlaceResults.length > 0 && (
+              <View style={styles.listSubHeader}>
+                <Text style={styles.listSectionLabel}>FROM GOOGLE MAPS</Text>
+              </View>
+            )}
+          </View>
+        )}
+
+        {showResults && query.trim().length >= 3 && !searching && localMatches.length === 0 && newPlaceResults.length === 0 && (
+          <View style={styles.resultsCard}>
+            <View style={styles.emptySearch}>
+              <Ionicons name="search-outline" size={22} color={colors.textMuted} />
+              <Text style={styles.emptySearchText}>No matches found</Text>
+            </View>
           </View>
         )}
 
@@ -214,7 +328,24 @@ export default function MapScreen() {
             </View>
             <TouchableOpacity
               style={styles.menuItem}
-              onPress={() => { setShowMenu(false); logout(); }}
+              onPress={() => {
+                setShowMenu(false);
+                router.push("/(main)/add-site");
+              }}
+              testID="menu-add-place"
+            >
+              <Ionicons name="add-circle-outline" size={20} color={colors.primary} />
+              <Text style={[styles.menuItemText, { color: colors.primary }]}>
+                Add Place manually
+              </Text>
+            </TouchableOpacity>
+            <View style={styles.menuDivider} />
+            <TouchableOpacity
+              style={styles.menuItem}
+              onPress={() => {
+                setShowMenu(false);
+                logout();
+              }}
               testID="menu-logout"
             >
               <Ionicons name="log-out-outline" size={20} color={colors.error} />
@@ -234,15 +365,6 @@ export default function MapScreen() {
             {loading && <ActivityIndicator size="small" color={colors.primary} />}
           </View>
         </View>
-        <TouchableOpacity
-          style={styles.fab}
-          onPress={() => router.push("/(main)/add-site")}
-          testID="add-site-fab"
-          accessibilityLabel="Add a new site"
-        >
-          <Ionicons name="add" size={28} color="#fff" />
-          <Text style={styles.fabText}>Add Place</Text>
-        </TouchableOpacity>
       </SafeAreaView>
     </View>
   );
@@ -265,7 +387,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     ...shadow.floating,
   },
-  searchInput: { flex: 1, fontSize: 16, color: colors.textPrimary, paddingVertical: 0, height: 48 },
+  searchInput: { flex: 1, fontSize: 16, color: colors.textPrimary, paddingVertical: 0, height: 48, outlineStyle: "none" as any },
   clearBtn: { padding: 4 },
   menuBtn: {
     width: 52,
@@ -279,12 +401,8 @@ const styles = StyleSheet.create({
     ...shadow.floating,
   },
   avatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.primary,
-    alignItems: "center",
-    justifyContent: "center",
+    width: 36, height: 36, borderRadius: 18, backgroundColor: colors.primary,
+    alignItems: "center", justifyContent: "center",
   },
   avatarText: { color: "#fff", fontWeight: "800", fontSize: 16 },
   resultsCard: {
@@ -293,11 +411,12 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     borderColor: colors.border,
-    maxHeight: 360,
+    maxHeight: 460,
+    overflow: "hidden",
     ...shadow.floating,
   },
   resultItem: {
-    minHeight: 56,
+    minHeight: 60,
     paddingHorizontal: 14,
     paddingVertical: 10,
     flexDirection: "row",
@@ -306,23 +425,27 @@ const styles = StyleSheet.create({
   },
   resultName: { fontSize: 15, fontWeight: "700", color: colors.textPrimary },
   resultAddr: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
+  googleIconWrap: {
+    width: 32, height: 32, borderRadius: 16, backgroundColor: colors.surface,
+    alignItems: "center", justifyContent: "center",
+    borderWidth: 1, borderColor: colors.border,
+  },
   ratingPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    backgroundColor: "#FEF3C7",
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 999,
+    flexDirection: "row", alignItems: "center", gap: 4,
+    backgroundColor: "#FEF3C7", paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999,
   },
   ratingPillText: { fontSize: 12, fontWeight: "700", color: "#92400E" },
   noRatingText: { fontSize: 12, fontWeight: "700", color: colors.textMuted },
   sep: { height: 1, backgroundColor: colors.border, marginLeft: 14 },
+  listSectionLabel: { fontSize: 10, fontWeight: "800", letterSpacing: 1.2, color: colors.textMuted, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 4 },
+  listSubHeader: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 4 },
+  emptySearch: { padding: 18, alignItems: "center", gap: 8, flexDirection: "row", justifyContent: "center" },
+  emptySearchText: { fontSize: 14, color: colors.textSecondary, fontWeight: "600" },
   menuCard: {
     position: "absolute",
     top: 72,
     right: 12,
-    width: 260,
+    width: 280,
     backgroundColor: "#fff",
     borderRadius: 14,
     borderWidth: 1,
@@ -335,9 +458,9 @@ const styles = StyleSheet.create({
   menuEmail: { fontSize: 13, color: colors.textSecondary },
   menuItem: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 8, borderRadius: 8 },
   menuItemText: { fontSize: 15, fontWeight: "600", color: colors.textPrimary },
-  bottomOverlay: { position: "absolute", bottom: 0, left: 0, right: 0, alignItems: "flex-end" },
+  menuDivider: { height: 1, backgroundColor: colors.border, marginVertical: 4 },
+  bottomOverlay: { position: "absolute", bottom: 0, left: 0, right: 0, alignItems: "flex-start" },
   statsCard: {
-    alignSelf: "flex-start",
     margin: 12,
     backgroundColor: "#fff",
     paddingHorizontal: 14,
@@ -349,17 +472,4 @@ const styles = StyleSheet.create({
   },
   statsRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   statsText: { fontSize: 14, fontWeight: "700", color: colors.textPrimary },
-  fab: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: colors.primary,
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    borderRadius: 999,
-    margin: 16,
-    minHeight: 52,
-    ...shadow.floating,
-  },
-  fabText: { color: "#fff", fontWeight: "800", fontSize: 15, paddingRight: 4 },
 });

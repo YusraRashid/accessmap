@@ -115,8 +115,8 @@ export default function AddReviewScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn} testID="review-back-button">
-          <Ionicons name="close" size={26} color={colors.textPrimary} />
+        <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn} testID="review-back-button" accessibilityLabel="Go back">
+          <Ionicons name="chevron-back" size={26} color={colors.textPrimary} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Write a review</Text>
         <View style={{ width: 44 }} />

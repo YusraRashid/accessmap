@@ -66,6 +66,14 @@ export const api = {
   getSite: (id: string) => request<any>(`/sites/${id}`),
   createSite: (data: any) =>
     request<any>("/sites", { method: "POST", body: data, auth: true }),
+  searchPlaces: (q: string, lat?: number, lng?: number) => {
+    const params = new URLSearchParams({ q });
+    if (lat != null && lng != null) {
+      params.set("lat", String(lat));
+      params.set("lng", String(lng));
+    }
+    return request<any[]>(`/places/search?${params.toString()}`);
+  },
   listReviews: (siteId: string) =>
     request<any[]>(`/sites/${siteId}/reviews`),
   addReview: (siteId: string, data: any) =>

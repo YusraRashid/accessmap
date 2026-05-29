@@ -60,6 +60,13 @@ export default function RegisterScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <View style={styles.topBar}>
+          <Link href="/login" replace asChild>
+            <TouchableOpacity style={styles.backBtn} testID="register-back-button" accessibilityLabel="Back to sign in">
+              <Ionicons name="chevron-back" size={24} color={colors.textPrimary} />
+            </TouchableOpacity>
+          </Link>
+        </View>
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
           <View style={styles.brandRow}>
             <View style={styles.logoCircle}>
@@ -163,6 +170,10 @@ export default function RegisterScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
+  topBar: { paddingHorizontal: 8, paddingTop: 4 },
+  backBtn: {
+    width: 44, height: 44, borderRadius: 12, alignItems: "center", justifyContent: "center",
+  },
   container: { padding: 24 },
   brandRow: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 24 },
   logoCircle: {

@@ -50,10 +50,11 @@ A mobile-first, accessibility-focused map app that lets users discover places, v
 - GET  /api/auth/me
 - POST /api/auth/logout
 - GET  /api/sites
-- POST /api/sites
+- POST /api/sites (idempotent on google_place_id)
 - GET  /api/sites/{id}
 - GET  /api/sites/{id}/reviews
 - POST /api/sites/{id}/reviews
+- GET  /api/places/search?q=...&lat=&lng= (Google Places Text Search proxy)
 
 ## Smart Business Enhancement
 **Community contribution loop**: Each review aggregates real-time and instantly updates marker ratings on the map, creating a flywheel where contributors immediately see their impact—driving repeat engagement and viral sharing among accessibility advocacy communities.
