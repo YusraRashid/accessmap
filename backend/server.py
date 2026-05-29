@@ -449,6 +449,64 @@ async def places_search(
     return results
 
 
+class PlaceImportRequest(BaseModel):
+    place_id: str
+
+
+@api_router.post("/places/import", response_model=Site)
+async def places_import(body: PlaceImportRequest, authorization: Optional[str] = Header(None)):
+    """Look up a Google place by place_id and create (or return existing) site."""
+    user = await require_user(authorization)
+    if not body.place_id:
+        raise HTTPException(status_code=400, detail="place_id required")
+    # Return existing if any
+    existing = await db.sites.find_one({"google_place_id": body.place_id}, {"_id": 0})
+    if existing:
+        existing = await site_with_aggregates(existing)
+        return Site(**existing)
+    if not GOOGLE_MAPS_API_KEY:
+        raise HTTPException(status_code=500, detail="Google Maps API key not configured")
+    headers = {
+        "X-Goog-Api-Key": GOOGLE_MAPS_API_KEY,
+        "X-Goog-FieldMask": "id,displayName,formattedAddress,location",
+    }
+    async with httpx.AsyncClient(timeout=15) as http:
+        try:
+            resp = await http.get(
+                f"https://places.googleapis.com/v1/places/{body.place_id}",
+                headers=headers,
+            )
+        except Exception as e:
+            raise HTTPException(status_code=502, detail=f"Places API error: {e}")
+    if resp.status_code != 200:
+        raise HTTPException(status_code=502, detail=f"Places API HTTP {resp.status_code}: {resp.text[:200]}")
+    data = resp.json()
+    loc = data.get("location") or {}
+    name = (data.get("displayName") or {}).get("text") or "Unknown place"
+    addr = data.get("formattedAddress") or ""
+    plat = loc.get("latitude")
+    plng = loc.get("longitude")
+    if plat is None or plng is None:
+        raise HTTPException(status_code=502, detail="Place missing coordinates")
+    site_id = f"site_{uuid.uuid4().hex[:12]}"
+    site_doc = {
+        "site_id": site_id,
+        "name": name,
+        "address": addr,
+        "lat": plat,
+        "lng": plng,
+        "category": "venue",
+        "description": None,
+        "google_place_id": body.place_id,
+        "created_by": user["user_id"],
+        "created_at": now_iso(),
+    }
+    await db.sites.insert_one(site_doc)
+    site_doc.pop("_id", None)
+    site_doc = await site_with_aggregates(site_doc)
+    return Site(**site_doc)
+
+
 # ---------- Routes: Reviews ----------
 @api_router.get("/sites/{site_id}/reviews", response_model=List[Review])
 async def list_reviews(site_id: str):

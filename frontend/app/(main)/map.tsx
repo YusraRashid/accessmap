@@ -52,6 +52,8 @@ export default function MapScreen() {
   const [placeResults, setPlaceResults] = useState<PlaceResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [importingPlace, setImportingPlace] = useState<string | null>(null);
+  const [poiImporting, setPoiImporting] = useState(false);
+  const [zoom, setZoom] = useState(13);
   const searchTimer = useRef<any>(null);
 
   const loadSites = useCallback(async () => {
@@ -137,12 +139,14 @@ export default function MapScreen() {
     setQuery("");
     setShowResults(false);
     setCenter({ lat: s.lat, lng: s.lng });
+    setZoom(17);
     setTimeout(() => router.push(`/(main)/site/${s.site_id}`), 200);
   };
 
   const handleSelectPlace = async (p: PlaceResult) => {
     setShowResults(false);
     setCenter({ lat: p.lat, lng: p.lng });
+    setZoom(17);
     // If already in DB, just open
     if (p.site_id) {
       setQuery("");
@@ -169,6 +173,21 @@ export default function MapScreen() {
     }
   };
 
+  const handlePoiPress = async (placeId: string, lat: number, lng: number) => {
+    setCenter({ lat, lng });
+    setZoom(17);
+    setPoiImporting(true);
+    try {
+      const site = await api.importPlace(placeId);
+      await loadSites();
+      router.push(`/(main)/site/${site.site_id}`);
+    } catch (e) {
+      console.warn("POI import failed", e);
+    } finally {
+      setPoiImporting(false);
+    }
+  };
+
   // Filter out place results that overlap with local sites (by google_place_id)
   const newPlaceResults = useMemo(
     () => placeResults.filter((p) => !p.site_id),
@@ -181,8 +200,9 @@ export default function MapScreen() {
         apiKey={GMAPS_KEY}
         markers={markers}
         center={center}
-        zoom={13}
+        zoom={zoom}
         onMarkerPress={handleMarkerPress}
+        onPoiPress={handlePoiPress}
       />
 
       <SafeAreaView style={styles.overlay} pointerEvents="box-none" edges={["top"]}>
@@ -366,6 +386,15 @@ export default function MapScreen() {
           </View>
         </View>
       </SafeAreaView>
+
+      {poiImporting && (
+        <View style={styles.poiOverlay} pointerEvents="auto" testID="poi-importing">
+          <View style={styles.poiToast}>
+            <ActivityIndicator color={colors.primary} />
+            <Text style={styles.poiToastText}>Loading place...</Text>
+          </View>
+        </View>
+      )}
     </View>
   );
 }
@@ -472,4 +501,17 @@ const styles = StyleSheet.create({
   },
   statsRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   statsText: { fontSize: 14, fontWeight: "700", color: colors.textPrimary },
+  poiOverlay: {
+    position: "absolute",
+    top: 0, left: 0, right: 0, bottom: 0,
+    backgroundColor: "rgba(17,24,39,0.35)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  poiToast: {
+    flexDirection: "row", alignItems: "center", gap: 12,
+    backgroundColor: "#fff", paddingHorizontal: 20, paddingVertical: 14,
+    borderRadius: 14, ...shadow.floating,
+  },
+  poiToastText: { fontSize: 15, fontWeight: "700", color: colors.textPrimary },
 });

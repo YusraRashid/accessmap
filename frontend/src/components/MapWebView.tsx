@@ -74,6 +74,12 @@ function buildHtml(apiKey: string) {
     map.addListener('click', (e) => {
       const lat = e.latLng.lat();
       const lng = e.latLng.lng();
+      if (e.placeId) {
+        // POI click: stop default info window
+        if (e.stop) e.stop();
+        postMsg({ type: 'poiPress', placeId: e.placeId, lat, lng });
+        return;
+      }
       if (pickMode) {
         setPickMarker(lat, lng);
       }
@@ -180,6 +186,7 @@ export function MapWebView({
   zoom = 13,
   onMarkerPress,
   onMapPress,
+  onPoiPress,
   pickMode = false,
   pickedLocation,
 }: MapWebViewProps) {
@@ -227,6 +234,8 @@ export function MapWebView({
         setReady(true);
       } else if (data.type === "markerPress") {
         onMarkerPress?.(data.id);
+      } else if (data.type === "poiPress") {
+        onPoiPress?.(data.placeId, data.lat, data.lng);
       } else if (data.type === "mapPress") {
         onMapPress?.(data.lat, data.lng);
       } else if (data.type === "pickLocation") {
@@ -244,7 +253,7 @@ export function MapWebView({
     window.addEventListener("message", listener);
     return () => window.removeEventListener("message", listener);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onMarkerPress, onMapPress]);
+  }, [onMarkerPress, onMapPress, onPoiPress]);
 
   if (Platform.OS === "web") {
     return (

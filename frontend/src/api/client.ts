@@ -74,6 +74,12 @@ export const api = {
     }
     return request<any[]>(`/places/search?${params.toString()}`);
   },
+  importPlace: (place_id: string) =>
+    request<any>("/places/import", {
+      method: "POST",
+      body: { place_id },
+      auth: true,
+    }),
   listReviews: (siteId: string) =>
     request<any[]>(`/sites/${siteId}/reviews`),
   addReview: (siteId: string, data: any) =>
