@@ -73,8 +73,8 @@ export default function AddSiteScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn} testID="addsite-back-button" accessibilityLabel="Go back">
-          <Ionicons name="chevron-back" size={26} color={colors.textPrimary} />
+        <TouchableOpacity onPress={() => router.back()} style={styles.backCircle} testID="addsite-back-button" accessibilityLabel="Go back">
+          <Ionicons name="chevron-back" size={22} color="#111827" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Add a Place</Text>
         <View style={{ width: 44 }} />
@@ -177,6 +177,13 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   iconBtn: { width: 44, height: 44, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  backCircle: {
+    width: 40, height: 40, borderRadius: 20,
+    alignItems: "center", justifyContent: "center",
+    backgroundColor: "#F3F4F6",
+    borderWidth: 1, borderColor: "#E5E7EB",
+    marginLeft: 4,
+  },
   headerTitle: { flex: 1, textAlign: "center", fontSize: 17, fontWeight: "700", color: colors.textPrimary },
   scroll: { padding: 16, paddingBottom: 40 },
   helper: { color: colors.textSecondary, fontSize: 14, marginBottom: 10 },

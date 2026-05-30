@@ -72,12 +72,12 @@ export default function SiteDetailScreen() {
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.header}>
         <TouchableOpacity
-          style={styles.iconBtn}
+          style={styles.backCircle}
           onPress={() => router.back()}
           testID="back-button"
           accessibilityLabel="Go back"
         >
-          <Ionicons name="chevron-back" size={24} color={colors.textPrimary} />
+          <Ionicons name="chevron-back" size={22} color="#111827" />
         </TouchableOpacity>
         <Text style={styles.headerTitle} numberOfLines={1}>Place Details</Text>
         <View style={{ width: 44 }} />
@@ -229,6 +229,17 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
+  },
+  backCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#F3F4F6",
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    marginLeft: 4,
   },
   headerTitle: { flex: 1, fontSize: 17, fontWeight: "700", color: colors.textPrimary, textAlign: "center" },
   scroll: { padding: 20, paddingBottom: 40 },

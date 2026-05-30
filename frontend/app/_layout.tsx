@@ -1,43 +1,26 @@
 import React, { useEffect, useState } from "react";
-import { Platform } from "react-native";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
 import * as Font from "expo-font";
 import { AuthProvider } from "@/src/auth/AuthContext";
 
 const IONICONS_TTF_URL =
   "https://cdn.jsdelivr.net/npm/@expo/vector-icons@15.0.3/build/vendor/react-native-vector-icons/Fonts/Ionicons.ttf";
 
-function injectWebFont() {
-  if (Platform.OS !== "web" || typeof document === "undefined") return;
-  if (document.getElementById("ionicons-font-face")) return;
-  const style = document.createElement("style");
-  style.id = "ionicons-font-face";
-  style.textContent = `@font-face {
-    font-family: 'Ionicons';
-    src: url('${IONICONS_TTF_URL}') format('truetype');
-    font-weight: normal;
-    font-style: normal;
-  }`;
-  document.head.appendChild(style);
-}
-
 export default function RootLayout() {
-  const [fontsLoaded, setFontsLoaded] = useState(Platform.OS === "web");
+  const [fontsLoaded, setFontsLoaded] = useState(false);
 
   useEffect(() => {
-    if (Platform.OS === "web") {
-      injectWebFont();
-      return;
-    }
     let cancelled = false;
     (async () => {
       try {
-        await Font.loadAsync(Ionicons.font);
+        // Use explicit URL so it works on web AND native, bypassing the
+        // broken local "Ionicons.font" reference on Expo SDK 54 web.
+        await Font.loadAsync({ Ionicons: IONICONS_TTF_URL });
       } catch (e) {
-        console.warn("Font load failed", e);
+        // Even on failure, proceed so the app isn't blocked.
+        console.warn("Ionicons font load failed", e);
       } finally {
         if (!cancelled) setFontsLoaded(true);
       }

@@ -62,8 +62,8 @@ export default function RegisterScreen() {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <View style={styles.topBar}>
           <Link href="/login" replace asChild>
-            <TouchableOpacity style={styles.backBtn} testID="register-back-button" accessibilityLabel="Back to sign in">
-              <Ionicons name="chevron-back" size={24} color={colors.textPrimary} />
+            <TouchableOpacity style={styles.backCircle} testID="register-back-button" accessibilityLabel="Back to sign in">
+              <Ionicons name="chevron-back" size={22} color="#111827" />
             </TouchableOpacity>
           </Link>
         </View>
@@ -170,9 +170,15 @@ export default function RegisterScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
-  topBar: { paddingHorizontal: 8, paddingTop: 4 },
+  topBar: { paddingHorizontal: 20, paddingTop: 12 },
   backBtn: {
     width: 44, height: 44, borderRadius: 12, alignItems: "center", justifyContent: "center",
+  },
+  backCircle: {
+    width: 40, height: 40, borderRadius: 20,
+    alignItems: "center", justifyContent: "center",
+    backgroundColor: "#F3F4F6",
+    borderWidth: 1, borderColor: "#E5E7EB",
   },
   container: { padding: 24 },
   brandRow: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 24 },
