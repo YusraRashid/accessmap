@@ -132,6 +132,8 @@ export default function MapScreen() {
   }, [query, center.lat, center.lng]);
 
   const handleMarkerPress = (id: string) => {
+    setShowMenu(false);
+    setShowResults(false);
     router.push(`/(main)/site/${id}`);
   };
 
@@ -174,6 +176,8 @@ export default function MapScreen() {
   };
 
   const handlePoiPress = async (placeId: string, lat: number, lng: number) => {
+    setShowMenu(false);
+    setShowResults(false);
     setCenter({ lat, lng });
     setZoom(17);
     setPoiImporting(true);
@@ -203,6 +207,10 @@ export default function MapScreen() {
         zoom={zoom}
         onMarkerPress={handleMarkerPress}
         onPoiPress={handlePoiPress}
+        onMapPress={() => {
+          setShowMenu(false);
+          setShowResults(false);
+        }}
       />
 
       <SafeAreaView style={styles.overlay} pointerEvents="box-none" edges={["top"]}>
@@ -375,17 +383,7 @@ export default function MapScreen() {
         )}
       </SafeAreaView>
 
-      <SafeAreaView style={styles.bottomOverlay} edges={["bottom"]} pointerEvents="box-none">
-        <View style={styles.statsCard} pointerEvents="box-none">
-          <View style={styles.statsRow}>
-            <Ionicons name="map" size={18} color={colors.primary} />
-            <Text style={styles.statsText}>
-              {loading ? "Loading..." : `${sites.length} place${sites.length === 1 ? "" : "s"} mapped`}
-            </Text>
-            {loading && <ActivityIndicator size="small" color={colors.primary} />}
-          </View>
-        </View>
-      </SafeAreaView>
+      <SafeAreaView style={styles.bottomOverlay} edges={["bottom"]} pointerEvents="box-none" />
 
       {poiImporting && (
         <View style={styles.poiOverlay} pointerEvents="auto" testID="poi-importing">
